@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import csv
 import sys
+import time
 from pathlib import Path
 from typing import Sequence
 import matplotlib
@@ -261,7 +262,9 @@ def _simulate_specs(
                 seed=base_seed + k,
                 bg_noise=bg_noise,
             )
+            started = time.perf_counter()
             result = model.simulate(params, stimulus=rhythm, background=background)
+            elapsed = time.perf_counter() - started
             scored = _nan_uninformative_beat(
                 _score(result, freqs),
                 beat_informative(rhythm, background),
@@ -302,6 +305,7 @@ def _simulate_specs(
                 f"plv_bar={row['plv_exc_bar']:.3f}/{row['plv_inh_bar']:.3f}  "
                 f"{onset_note}{beat_note}  "
                 f"r_e={row['rate_exc_hz']:.2f} Hz  r_i={row['rate_inh_hz']:.2f} Hz"
+                f"  ({elapsed:.1f} s)"
             )
     return rows
 
