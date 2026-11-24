@@ -121,15 +121,27 @@ def generate_patterns(
 def representative_rows(
     rows: list[dict[str, object]], n_per_level: int = 1
 ) -> list[dict[str, object]]:
-    """Choose up to ``n_per_level`` low-WNBD representatives per LHL level."""
+    """Choose a uniform number of low-WNBD representatives per LHL level.
+
+    Every level contributes the same number of rows: ``n_per_level`` when all
+    levels have at least that many candidates, otherwise the size of the
+    smallest level.
+    """
     if n_per_level < 1:
         raise ValueError("n_per_level must be at least one")
 
+    by_level: dict[int, list[dict[str, object]]] = {}
+    for row in rows:
+        by_level.setdefault(int(row["lhl"]), []).append(row)
+
+    smallest_level = min((len(options) for options in by_level.values()), default=0)
+    n_uniform = min(n_per_level, smallest_level)
+
     representatives: list[dict[str, object]] = []
-    for level in sorted({int(row["lhl"]) for row in rows}):
-        options = [row for row in rows if int(row["lhl"]) == level]
+    for level in sorted(by_level):
+        options = by_level[level]
         options.sort(key=lambda row: (float(row["wnbd"]), str(row["pattern"])))
-        representatives.extend(options[:n_per_level])
+        representatives.extend(options[:n_uniform])
     return representatives
 
 
@@ -142,10 +154,11 @@ def lhl_gradient(
 ) -> list[dict[str, object]]:
     """Return a fixed-density, full-period LHL gradient.
 
-    One representative per available LHL level (optionally restricted to
-    ``levels``), each with four onsets, a 16-step shortest period, and a
-    monotone LHL ordering. This is the controlled syncopation ladder that the
-    built-in ``PATTERNS_16`` do not provide.
+    The same number of representatives per available LHL level (optionally
+    restricted to ``levels``), each with four onsets, a 16-step shortest
+    period, and a monotone LHL ordering. That number is ``n_per_level`` unless
+    the smallest level holds fewer candidates. This is the controlled
+    syncopation ladder that the built-in ``PATTERNS_16`` do not provide.
     """
     rows = generate_patterns(
         n_onsets,
@@ -153,16 +166,15 @@ def lhl_gradient(
         require_downbeat=require_downbeat,
         period=16,
     )
-    representatives = representative_rows(rows, n_per_level)
     if levels is not None:
         wanted = set(levels)
-        representatives = [r for r in representatives if int(r["lhl"]) in wanted]
-        missing = wanted - {int(r["lhl"]) for r in representatives}
+        rows = [row for row in rows if int(row["lhl"]) in wanted]
+        missing = wanted - {int(row["lhl"]) for row in rows}
         if missing:
             raise ValueError(
                 f"no representative found for LHL level(s) {sorted(missing)}"
             )
-    return representatives
+    return representative_rows(rows, n_per_level)
 
 
 def pattern_string_to_tuple(pattern: str) -> tuple[int, ...]:
@@ -243,7 +255,10 @@ def main(argv: list[str] | None = None) -> None:
         type=int,
         default=None,
         metavar="N",
-        help="Show up to N lowest-WNBD representatives per LHL level.",
+        help=(
+            "Show the same number of lowest-WNBD representatives per LHL level, "
+            "up to N and capped by the smallest level."
+        ),
     )
     parser.add_argument("--csv", type=Path, default=None)
     args = parser.parse_args(argv)
