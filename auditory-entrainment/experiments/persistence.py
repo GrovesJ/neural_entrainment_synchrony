@@ -566,13 +566,9 @@ def _binned_spike_trains(
     bin_size: float,
 ) -> np.ndarray:
     """Return one binned spike train per neuron."""
-    n_bins = max(1, int(np.ceil(duration / bin_size)))
-    counts = np.zeros((n_units, n_bins), dtype=float)
-    if spike_times.size:
-        bins = np.clip((spike_times / bin_size).astype(np.int64), 0, n_bins - 1)
-        keep = (spike_indices >= 0) & (spike_indices < n_units)
-        np.add.at(counts, (spike_indices[keep], bins[keep]), 1.0)
-    return counts - counts.mean(axis=1, keepdims=True)
+    return synchrony.binned_spike_trains(
+        spike_times, spike_indices, n_units, duration, bin_size
+    )
 
 
 def _average_cross_correlation(
@@ -582,38 +578,9 @@ def _average_cross_correlation(
     max_lag: float = 0.05,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Average within- or between-population binned spike correlations."""
-    max_lag_bins = int(round(max_lag / bin_size))
-    lags = np.arange(-max_lag_bins, max_lag_bins + 1) * bin_size
-    a = np.asarray(trains_a, dtype=float)
-    if a.ndim != 2 or a.shape[0] == 0 or a.shape[1] == 0:
-        return lags, np.zeros(lags.size)
-    n_bins = a.shape[1]
-    if trains_b is None:
-        if a.shape[0] < 2:
-            return lags, np.zeros(lags.size)
-        aggregate = np.correlate(a.sum(axis=0), a.sum(axis=0), mode="full")
-        correlation = aggregate[
-            n_bins - 1 - max_lag_bins:n_bins + max_lag_bins
-        ].copy()
-        correlation[max_lag_bins] -= np.einsum("ij,ij->", a, a)
-        for lag in range(1, max_lag_bins + 1):
-            value = np.einsum("ij,ij->", a[:, :-lag], a[:, lag:])
-            correlation[max_lag_bins + lag] -= value
-            correlation[max_lag_bins - lag] -= value
-        correlation /= a.shape[0] * (a.shape[0] - 1)
-        norm = n_bins * float(a.std(axis=1).mean()) ** 2
-    else:
-        b = np.asarray(trains_b, dtype=float)
-        if b.ndim != 2 or b.shape[0] == 0 or b.shape[1] != n_bins:
-            return lags, np.zeros(lags.size)
-        correlation = np.correlate(
-            a.sum(axis=0), b.sum(axis=0), mode="full"
-        )[n_bins - 1 - max_lag_bins:n_bins + max_lag_bins]
-        correlation /= a.shape[0] * b.shape[0]
-        norm = n_bins * float(a.std(axis=1).mean()) * float(b.std(axis=1).mean())
-    if norm > 0:
-        correlation /= norm
-    return lags, correlation
+    return synchrony.average_cross_correlogram(
+        trains_a, trains_b, bin_size=bin_size, max_lag=max_lag
+    )
 
 
 def _section_cross_correlations(
