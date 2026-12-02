@@ -155,6 +155,7 @@ def average_cross_correlogram(
     trains_b=None,
     bin_size=0.001,
     max_lag=0.05,
+    exclude_matching_indices=False,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Lag-resolved mean within- or between-population spike correlogram.
 
@@ -162,6 +163,9 @@ def average_cross_correlogram(
     binned spike-count matrices (see ``binned_spike_trains``). With only
     ``trains_a`` the within-population correlogram is returned with self pairs
     removed; supplying ``trains_b`` yields the between-population correlogram.
+    Set ``exclude_matching_indices`` to exclude equal row indices in a
+    between-population calculation. The matrices must then have the same
+    number of rows.
     Returns ``(lags, correlation)`` with ``lags`` spanning
     ``[-max_lag, max_lag]`` in seconds.
     """
@@ -189,10 +193,32 @@ def average_cross_correlogram(
         b = np.asarray(trains_b, dtype=float)
         if b.ndim != 2 or b.shape[0] == 0 or b.shape[1] != n_bins:
             return lags, np.zeros(lags.size)
+        if exclude_matching_indices and a.shape[0] != b.shape[0]:
+            raise ValueError(
+                "trains_a and trains_b must have the same number of rows "
+                "when excluding matching indices"
+            )
+        pair_count = a.shape[0] * b.shape[0]
+        if exclude_matching_indices:
+            pair_count -= a.shape[0]
+            if pair_count <= 0:
+                return lags, np.zeros(lags.size)
         correlation = np.correlate(
             a.sum(axis=0), b.sum(axis=0), mode="full"
-        )[n_bins - 1 - max_lag_bins:n_bins + max_lag_bins]
-        correlation /= a.shape[0] * b.shape[0]
+        )[n_bins - 1 - max_lag_bins:n_bins + max_lag_bins].copy()
+        if exclude_matching_indices:
+            center = max_lag_bins
+            correlation[center] -= np.einsum("ij,ij->", a, b)
+            for lag in range(1, max_lag_bins + 1):
+                positive = np.einsum(
+                    "ij,ij->", a[:, lag:], b[:, :-lag]
+                )
+                negative = np.einsum(
+                    "ij,ij->", a[:, :-lag], b[:, lag:]
+                )
+                correlation[center + lag] -= positive
+                correlation[center - lag] -= negative
+        correlation /= pair_count
         norm = n_bins * float(a.std(axis=1).mean()) * float(b.std(axis=1).mean())
     if norm > 0:
         correlation /= norm
@@ -254,9 +280,12 @@ def shift_predicted_correlogram(
     Returns ``(lags, raw, shift, corrected)`` with ``corrected = raw - shift``.
     ``raw`` averages within-trial correlations (self pairs excluded for a
     within-population comparison). ``shift`` averages between-trial
-    correlations over all ordered trial pairs, including the diagonal, which
-    preserves the shared stimulus drive while destroying sub-stimulus-period
-    spike-timing coordination.
+    correlations over all ordered pairs of distinct trials. For a
+    within-population comparison, matching neuron indices are excluded from
+    these cross-trial pairs too, so raw and shift use the same neuron-pair
+    population. For a between-population comparison, all cross-population
+    pairs are included. The shift predictor preserves correlations shared
+    across trials while disrupting trial-specific spike timing.
     """
     trials = [np.asarray(trial, dtype=float) for trial in trials]
     n_trials = len(trials)
@@ -280,7 +309,11 @@ def shift_predicted_correlogram(
         count = 0
         for a, b in pairs:
             _, curve = average_cross_correlogram(
-                a, b, bin_size=bin_size, max_lag=max_lag
+                a,
+                b,
+                bin_size=bin_size,
+                max_lag=max_lag,
+                exclude_matching_indices=within and b is not None,
             )
             total += curve
             count += 1
