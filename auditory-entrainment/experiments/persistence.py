@@ -15,6 +15,15 @@ Run three sections for each generated LHL level 1, 3, and 7:
 
     python experiments/persistence.py --lhl-levels 1 3 7 --repeats 3
 
+Run the generated LHL gradient with a 4 s silent break before, between, and
+after each section, averaged over three seeds:
+
+    python experiments/persistence.py --lhl-levels 1 3 5 7 --repeats 2 \\
+        --duration 8 --gap 4 --seeds 3
+
+Gaps are scored against the frequency of the preceding stimulus, so phase
+locking can be followed across a silent break (see ``reference_source``).
+
 The public ``run_persistence`` function accepts built-in pattern IDs or
 ``stimuli.Rhythm`` objects, per-section durations, gaps, and parameter sets
 for reuse from notebooks.
@@ -27,7 +36,7 @@ import csv
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence
+from typing import Iterable, Mapping, Sequence, cast
 
 import matplotlib
 
@@ -139,7 +148,7 @@ def make_background(
     meter: str = "beat",
     step_duration: float = DEFAULT_STEP_DURATION,
     rate_on: float = DEFAULT_RATE_ON,
-) -> stimuli.Rhythm:
+) -> stimuli.Rhythm | None:
     """Build the continuous metrical background drive.
 
     ``meter`` selects the metrical context: ``beat`` (default on-beat pulse),
@@ -156,13 +165,13 @@ def schedule_background(
     step_duration: float = DEFAULT_STEP_DURATION,
     rate_on: float = DEFAULT_RATE_ON,
 ) -> ScheduledRhythm:
-    """Keep the metrical background active throughout the schedule."""
+    """Keep the metrical background active during stimulus sections only."""
     background = make_background(
         meter=meter, step_duration=step_duration, rate_on=rate_on
     )
     sections = tuple(
-        (start, stop, background)
-        for start, stop, _ in schedule.sections
+        (start, stop, background if rhythm is not None else None)
+        for start, stop, rhythm in schedule.sections
     )
     return ScheduledRhythm(sections, name=f"scheduled {meter} background")
 
@@ -256,7 +265,7 @@ def build_schedule(
         stop = current + section_duration
         sections.append((current, stop, rhythm))
         metadata.append({
-            "section": index,
+            "section": len(metadata),
             "kind": phase_kind,
             "pattern": pattern_id,
             "name": label,
@@ -452,6 +461,7 @@ def run_persistence(
     seed: int = 42,
     save: bool = True,
     label: str = "persistence",
+    score_gaps: bool = True,
 ) -> tuple[model.Result, list[dict]]:
     """Run one continuous experiment and return per-section metrics.
 
@@ -463,6 +473,12 @@ def run_persistence(
     Phase metrics are scored against the fundamental frequency of the stimulus
     actually presented in each section (foreground rhythm plus the metrical
     meter), matching the frequency-aware scoring in sweep/syncopation_demo.
+
+    With ``score_gaps`` (the default) a silent section is scored against the
+    frequency of the preceding stimulus, so phase locking during a break is
+    measurable; ``reference_source`` records whether a section used its own
+    rhythm (``stimulus``), a carried-forward value (``carried``), or nothing
+    (``none``). Set ``score_gaps=False`` to leave gap phase metrics NaN.
     """
     if background and meter == "accent" and meter_rate_on is None:
         if not stimuli.accent_is_representable(rate_on, step_duration):
@@ -496,11 +512,23 @@ def run_persistence(
         if background
         else None
     )
+    # Silent sections inherit the preceding stimulus frequency so that phase
+    # locking during a break is measurable rather than silently NaN. A silent
+    # section before the first stimulus has nothing to inherit and stays
+    # unscored; ``reference_source`` records which case applied.
+    last_frequency = float("nan")
     for section, (_, _, rhythm) in zip(metadata, schedule.sections):
         if rhythm is None:
-            section["frequency_hz"] = float("nan")
+            if score_gaps and np.isfinite(last_frequency):
+                section["frequency_hz"] = last_frequency
+                section["reference_source"] = "carried"
+            else:
+                section["frequency_hz"] = float("nan")
+                section["reference_source"] = "none"
         else:
-            section["frequency_hz"] = combined_fundamental_hz(rhythm, meter_rhythm)
+            last_frequency = combined_fundamental_hz(rhythm, meter_rhythm)
+            section["frequency_hz"] = last_frequency
+            section["reference_source"] = "stimulus"
 
     duration_s = metadata[-1]["stop_s"]
     result = _simulate(
@@ -547,6 +575,79 @@ def run_persistence(
             FIGURES_DIR / f"{label}_sections.png",
         )
     return result, rows
+
+
+def build_lhl_rhythms(
+    levels: Sequence[int] | None = None,
+    *,
+    repeats: int = 1,
+    n_per_level: int = 1,
+    require_downbeat: bool = True,
+    step_duration: float = DEFAULT_STEP_DURATION,
+    rate_on: float = DEFAULT_RATE_ON,
+    jitter_ms: float = DEFAULT_JITTER_MS,
+) -> list[stimuli.Rhythm]:
+    """Build ``repeats`` copies of each generated LHL gradient rhythm.
+
+    Levels are taken in ascending order from ``experiments.rhythm_generator``.
+    ``require_downbeat`` defaults to True, which caps the gradient at LHL 0-7;
+    pass False to reach higher levels (those rhythms have no onset on step 0).
+    """
+    from experiments.rhythm_generator import lhl_gradient, pattern_string_to_tuple
+
+    if repeats < 1:
+        raise ValueError("repeats must be at least 1")
+    generated = lhl_gradient(
+        levels=levels,
+        n_per_level=n_per_level,
+        require_downbeat=require_downbeat,
+    )
+    return [
+        stimuli.Rhythm(
+            pattern_string_to_tuple(str(row["pattern"])),
+            step_duration=step_duration,
+            rate_on=rate_on,
+            rate_off=0.0,
+            jitter_ms=jitter_ms,
+            name=f"lhl-{int(cast(float, row['lhl']))}",
+        )
+        for row in generated
+        for _ in range(repeats)
+    ]
+
+
+def run_persistence_seeds(
+    patterns: Sequence[PatternInput],
+    *,
+    seeds: Sequence[int] = (42,),
+    save: bool = False,
+    label: str = "persistence",
+    **kwargs,
+) -> list[dict]:
+    """Run ``run_persistence`` once per seed and concatenate the section rows.
+
+    Each row keeps its own ``seed`` column, so a single CSV can be grouped by
+    seed downstream. With ``save`` the combined CSV is written once; figures
+    are only produced for the first seed (they would otherwise overwrite each
+    other).
+    """
+    seeds = tuple(int(seed) for seed in seeds)
+    if not seeds:
+        raise ValueError("seeds must contain at least one seed")
+    all_rows: list[dict] = []
+    for index, seed in enumerate(seeds):
+        _result, rows = run_persistence(
+            patterns,
+            seed=seed,
+            save=bool(save) and index == 0,
+            label=label,
+            **kwargs,
+        )
+        all_rows.extend(rows)
+    if save:
+        RESULTS_DIR.mkdir(exist_ok=True)
+        _write_csv(all_rows, RESULTS_DIR / f"{label}_metrics.csv")
+    return all_rows
 
 
 def _write_csv(rows: Sequence[dict], path: Path) -> None:
@@ -807,8 +908,16 @@ def plot_section_metrics(
     label: str = "persistence",
     path: Path | None = None,
 ) -> None:
-    """Plot PLV, VS, and XCorr separately for each stimulus section."""
-    stimulus_rows = [row for row in rows if row["kind"] == "stimulus"]
+    """Plot PLV, VS, and XCorr separately for each scored section.
+
+    Silent sections are included when they were scored against a carried
+    reference frequency, so decay across a break is visible next to the
+    stimulus sections that bracket it.
+    """
+    stimulus_rows = [
+        row for row in rows
+        if row.get("reference_source", "stimulus") != "none"
+    ]
     if not stimulus_rows:
         return
 
@@ -860,6 +969,8 @@ def plot_section_metrics(
         freq_txt = (
             f"{frequency:.2f} Hz" if np.isfinite(frequency) else "no reference"
         )
+        if row.get("reference_source") == "carried":
+            freq_txt += " carried"
         section_label = (
             f"Section {row['section']}: {row['name']} "
             f"({row['start_s']:.2f}-{row['stop_s']:.2f} s; {freq_txt})"
@@ -872,8 +983,9 @@ def plot_section_metrics(
 
     axes[-1, 0].set_xlabel("section metrics")
     fig.suptitle(
-        f"{label}: metrics by stimulus section "
-        "(phase metrics referenced to each section's stimulus frequency)"
+        f"{label}: metrics by section "
+        "(phase metrics referenced to each section's stimulus frequency; "
+        "gaps reuse the preceding stimulus)"
     )
     fig.tight_layout()
     if path is not None:
@@ -895,10 +1007,19 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--repeats", type=int, default=3,
                         help="Sections per generated LHL level (default: 3).")
+    parser.add_argument(
+        "--require-downbeat",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Require a downbeat onset for generated LHL rhythms "
+             "(default: on, which caps the gradient at levels 0-7; pass "
+             "--no-require-downbeat to reach higher levels).",
+    )
     parser.add_argument("--duration", type=float, default=None,
                         help="Stimulus duration in seconds; defaults to 8 seconds.")
     parser.add_argument("--gap", type=float, default=None,
-                        help="Gap in seconds; defaults to each section duration.")
+                        help="Silent break in seconds before, between, and after "
+                             "the stimuli; defaults to each section duration.")
     parser.add_argument("--no-background", action="store_true")
     parser.add_argument("--meter", choices=("beat", "downbeat", "beats13", "accent"),
                         default="beat",
@@ -911,7 +1032,13 @@ def _parse_args() -> argparse.Namespace:
                         help="Onset rate for foreground rhythms "
                              "(default: 40 Hz).")
     parser.add_argument("--noise", type=float, default=DEFAULT_BG_NOISE)
-    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--seed", type=int, default=42,
+                        help="First seed; with --seeds > 1 this is the base "
+                             "(default: 42).")
+    parser.add_argument("--seeds", type=int, default=1,
+                        help="Number of seeds to run. Figures show the first "
+                             "seed; the CSV holds every seed in a 'seed' column "
+                             "(default: 1).")
     parser.add_argument("--label", default="persistence")
     return parser.parse_args()
 
@@ -920,26 +1047,20 @@ def main() -> None:
     args = _parse_args()
     if args.repeats < 1:
         raise SystemExit("--repeats must be at least 1")
+    if args.seeds < 1:
+        raise SystemExit("--seeds must be at least 1")
     if args.lhl_levels is not None:
-        from experiments.rhythm_generator import lhl_gradient, pattern_string_to_tuple
-
-        generated = lhl_gradient(levels=args.lhl_levels)
-        patterns = [
-            stimuli.Rhythm(
-                pattern_string_to_tuple(str(row["pattern"])),
-                step_duration=DEFAULT_STEP_DURATION,
-                rate_on=args.rate_on,
-                rate_off=0.0,
-                jitter_ms=DEFAULT_JITTER_MS,
-                name=f"lhl-{int(row['lhl'])}",
-            )
-            for row in generated
-            for _ in range(args.repeats)
-        ]
+        patterns = build_lhl_rhythms(
+            args.lhl_levels,
+            repeats=args.repeats,
+            require_downbeat=args.require_downbeat,
+            rate_on=args.rate_on,
+        )
     else:
         patterns = args.patterns
-    run_persistence(
+    run_persistence_seeds(
         patterns,
+        seeds=range(args.seed, args.seed + args.seeds),
         durations=args.duration,
         gaps=args.gap,
         background=not args.no_background,
@@ -947,7 +1068,7 @@ def main() -> None:
         rate_on=args.rate_on,
         meter_rate_on=args.meter_rate_on,
         bg_noise=args.noise,
-        seed=args.seed,
+        save=True,
         label=args.label,
     )
 
