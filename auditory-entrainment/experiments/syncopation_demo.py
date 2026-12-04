@@ -18,7 +18,8 @@ onset on every step, so the acoustic onset union no longer distinguishes the
 foreground rhythm. Syncopation is always scored on the foreground rhythm
 against the fixed metrical hierarchy, since the meter supplies the grid
 rather than being a measured stimulus. The CSV still records the onset union
-as a factual description of what was presented.
+as a factual description of what was presented. It also stores each input's
+per-step spike-count profile and their sum as JSON arrays in step order.
 """
 
 
@@ -27,6 +28,7 @@ from __future__ import annotations
 # Standard library imports
 import argparse
 import csv
+import json
 import os
 import sys
 import time
@@ -220,6 +222,29 @@ def _describe_drive(rhythm, background) -> str:
     )
 
 
+def _step_spike_profiles(
+    rhythm: stimuli.Rhythm,
+    background: stimuli.Rhythm | None,
+) -> dict[str, str]:
+    rhythm_counts = rhythm.step_spikes
+    meter_counts = (
+        background.step_spikes
+        if background is not None
+        else (0,) * len(rhythm_counts)
+    )
+    if len(rhythm_counts) != len(meter_counts):
+        raise ValueError("rhythm and meter must have matching step counts")
+    combined_counts = tuple(
+        rhythm_count + meter_count
+        for rhythm_count, meter_count in zip(rhythm_counts, meter_counts)
+    )
+    return {
+        "rhythm_spikes_per_step": json.dumps(rhythm_counts, separators=(",", ":")),
+        "meter_spikes_per_step": json.dumps(meter_counts, separators=(",", ":")),
+        "combined_spikes_per_step": json.dumps(combined_counts, separators=(",", ":")),
+    }
+
+
 def _pattern_tables(sixteenth: bool) -> tuple[dict, dict, tuple, float]:
     """
     Return (patterns, names, background_pattern, step_duration) for eighth or sixteenth note patterns
@@ -355,8 +380,10 @@ def _simulate_specs(
                     background.spikes_per_cycle if background is not None else 0
                 ),
                 "meter_rate_on_hz": meter_rate_on if use_background else 0.0,
+                "rhythm_onsets": "".join(str(value) for value in rhythm.pattern),
                 "combined_onsets": "".join(str(value) for value in combined),
                 "combined_n_onsets": int(sum(combined)),
+                **_step_spike_profiles(rhythm, background),
                 **{f"ref_{name}_hz": value for name, value in freqs.items()},
                 "beat_reference_informative": int(beat_informative(rhythm, background)),
                 **scored,
