@@ -11,6 +11,10 @@ Run the same sequence without the continuous on-beat background:
 
     python experiments/persistence.py --patterns 1 3 4 --no-background
 
+Keep the background active during silent gaps:
+
+    python experiments/persistence.py --patterns 1 3 4 --background-on-during-persistence
+
 Run three sections for each generated LHL level 1, 3, and 7:
 
     python experiments/persistence.py --lhl-levels 1 3 7 --repeats 3
@@ -164,13 +168,20 @@ def schedule_background(
     meter: str = "beat",
     step_duration: float = DEFAULT_STEP_DURATION,
     rate_on: float = DEFAULT_RATE_ON,
+    background_on_during_persistence: bool = False,
 ) -> ScheduledRhythm:
-    """Keep the metrical background active during stimulus sections only."""
+    """Keep the background active during stimuli and optionally silent gaps."""
     background = make_background(
         meter=meter, step_duration=step_duration, rate_on=rate_on
     )
     sections = tuple(
-        (start, stop, background if rhythm is not None else None)
+        (
+            start,
+            stop,
+            background
+            if rhythm is not None or background_on_during_persistence
+            else None,
+        )
         for start, stop, rhythm in schedule.sections
     )
     return ScheduledRhythm(sections, name=f"scheduled {meter} background")
@@ -413,6 +424,7 @@ def _simulate(
     *,
     parameter_set: Mapping[str, float],
     background: bool,
+    background_on_during_persistence: bool,
     meter: str,
     meter_rate_on: float,
     step_duration: float,
@@ -436,6 +448,7 @@ def _simulate(
             meter=meter,
             step_duration=step_duration,
             rate_on=meter_rate_on,
+            background_on_during_persistence=background_on_during_persistence,
         )
         if background
         else None
@@ -450,6 +463,7 @@ def run_persistence(
     durations: float | Sequence[float] | None = None,
     gaps: float | Sequence[float] | None = DEFAULT_GAP_SECONDS,
     background: bool = True,
+    background_on_during_persistence: bool = False,
     meter: str = "beat",
     meter_rate_on: float | None = None,
     step_duration: float = DEFAULT_STEP_DURATION,
@@ -479,6 +493,10 @@ def run_persistence(
     measurable; ``reference_source`` records whether a section used its own
     rhythm (``stimulus``), a carried-forward value (``carried``), or nothing
     (``none``). Set ``score_gaps=False`` to leave gap phase metrics NaN.
+
+    Set ``background_on_during_persistence=True`` to keep the metrical
+    background active during silent gaps; it has no effect when
+    ``background=False``.
     """
     if background and meter == "accent" and meter_rate_on is None:
         if not stimuli.accent_is_representable(rate_on, step_duration):
@@ -535,6 +553,7 @@ def run_persistence(
         schedule,
         parameter_set=parameter_set,
         background=background,
+        background_on_during_persistence=background_on_during_persistence,
         meter=meter,
         meter_rate_on=meter_rate_on,
         step_duration=step_duration,
@@ -552,6 +571,9 @@ def run_persistence(
     for row in rows:
         row["meter"] = meter if background else "none"
         row["meter_rate_on_hz"] = meter_rate_on if background else 0.0
+        row["background_on_during_persistence"] = (
+            background and background_on_during_persistence
+        )
     if save:
         RESULTS_DIR.mkdir(exist_ok=True)
         FIGURES_DIR.mkdir(exist_ok=True)
@@ -559,6 +581,7 @@ def run_persistence(
         plot_result(
             result, schedule, metadata, label, FIGURES_DIR / f"{label}.png",
             background=background,
+            background_on_during_persistence=background_on_during_persistence,
             meter=meter,
             meter_rate_on=meter_rate_on,
             step_duration=step_duration,
@@ -717,6 +740,7 @@ def plot_result(
     label: str = "persistence",
     path: Path | None = None,
     background: bool = False,
+    background_on_during_persistence: bool = False,
     meter: str = "beat",
     meter_rate_on: float = DEFAULT_RATE_ON,
     step_duration: float = DEFAULT_STEP_DURATION,
@@ -735,6 +759,7 @@ def plot_result(
             meter=meter,
             step_duration=step_duration,
             rate_on=meter_rate_on,
+            background_on_during_persistence=background_on_during_persistence,
         )
         for start, stop, rhythm in background_rhythm.sections:
             if rhythm is not None:
@@ -1021,6 +1046,11 @@ def _parse_args() -> argparse.Namespace:
                         help="Silent break in seconds before, between, and after "
                              "the stimuli; defaults to each section duration.")
     parser.add_argument("--no-background", action="store_true")
+    parser.add_argument(
+        "--background-on-during-persistence",
+        action="store_true",
+        help="Keep the background meter active during silent gaps.",
+    )
     parser.add_argument("--meter", choices=("beat", "downbeat", "beats13", "accent"),
                         default="beat",
                         help="Background meter used throughout the schedule "
@@ -1064,6 +1094,7 @@ def main() -> None:
         durations=args.duration,
         gaps=args.gap,
         background=not args.no_background,
+        background_on_during_persistence=args.background_on_during_persistence,
         meter=args.meter,
         rate_on=args.rate_on,
         meter_rate_on=args.meter_rate_on,
