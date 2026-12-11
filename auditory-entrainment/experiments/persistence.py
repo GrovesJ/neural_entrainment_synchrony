@@ -2,26 +2,22 @@
 
 Examples
 --------
+
 Run patterns 1, 3, and 4 with a silent interval of one stimulus duration
 before, between, and after the stimuli:
-
     python experiments/persistence.py --patterns 1 3 4
 
 Run the same sequence without the continuous on-beat background:
-
-    python experiments/persistence.py --patterns 1 3 4 --no-background
+--no-background
 
 Keep the background active during silent gaps:
+ --background-on-during-persistence
 
-    python experiments/persistence.py --patterns 1 3 4 --background-on-during-persistence
-
-Run three sections for each generated LHL level 1, 3, and 7:
-
+Run three sections for each generated LHL level 1, 3, and 7
     python experiments/persistence.py --lhl-levels 1 3 7 --repeats 3
 
 Run the generated LHL gradient with a 4 s silent break before, between, and
 after each section, averaged over three seeds:
-
     python experiments/persistence.py --lhl-levels 1 3 5 7 --repeats 2 \\
         --duration 8 --gap 4 --seeds 3
 
@@ -34,16 +30,13 @@ for reuse from notebooks.
 """
 
 from __future__ import annotations
-
 import argparse
 import csv
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence, cast
-
 import matplotlib
-
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Patch
@@ -132,7 +125,7 @@ def make_rhythm(
     rate_off: float = 0.0,
     jitter_ms: float = DEFAULT_JITTER_MS,
 ) -> stimuli.Rhythm:
-    """Build one sixteenth-note rhythm from the repository pattern table."""
+    """Build a sixteenth a note rhythm from the pattern table."""
     if pattern_id not in stimuli.PATTERNS_16:
         raise KeyError(
             f"Unknown sixteenth-note pattern {pattern_id}; "
@@ -153,11 +146,10 @@ def make_background(
     step_duration: float = DEFAULT_STEP_DURATION,
     rate_on: float = DEFAULT_RATE_ON,
 ) -> stimuli.Rhythm | None:
-    """Build the continuous metrical background drive.
-
-    ``meter`` selects the metrical context: ``beat`` (default on-beat pulse),
-    ``downbeat``, ``beats13``, or ``accent`` (a metrically weighted drive on all
-    16 steps, which requires ``rate_on > 56 Hz``).
+    """
+    Build the metrical background drive
+    Meter can be "beat", "downbeat" , "beats13", or "accent".
+    Accent is only representable at certain rates.
     """
     return _build_meter(meter, step_duration, rate_on)
 
@@ -197,13 +189,12 @@ def build_schedule(
     rate_off: float = 0.0,
     jitter_ms: float = DEFAULT_JITTER_MS,
 ) -> tuple[ScheduledRhythm, list[dict]]:
-    """Build a continuous schedule from arbitrary patterns and gaps.
+    """
+    Build a continuous schedule from arbitrary patterns and gaps.
 
-    ``None`` in ``patterns`` is an explicit silent section.  If ``gaps`` is
-    ``None``, every automatic gap has the duration of the adjacent stimulus
-    section.  A scalar applies before, between, and after all sections.  A
-    sequence may provide ``len(patterns) + 1`` values in that same order.
-    Explicit ``None`` sections still receive their requested duration.
+    "None" in "patterns" is a silent section
+    If "gaps" is  "None", every automatic gap has the duration of the adjacent stimulus
+    section.
     """
     pattern_ids = tuple(patterns)
     if not pattern_ids:

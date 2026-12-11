@@ -27,9 +27,13 @@ __all__ = [
     "mean_vector_strength",
 ]
 
-
 def hilbert(signal) -> np.ndarray:
-    """Hilbert transform of a signal"""
+    """
+    Hilbert transform of a signal
+    1. FFT the signal
+    2. Multiply the FFT by a filter that zeros out negative frequencies
+    3. IFFT the result
+    """
     signal = np.asarray(signal, dtype=float)
     n = signal.size
     if n == 0:
@@ -88,6 +92,50 @@ def plv_pair(x, y, fs: float) -> float:
     phi_y = np.angle(hilbert(y))
     return float(np.abs(np.mean(np.exp(1j * (phi_x - phi_y)))))
 
+def vector_strength(spike_times, freq: float, t0: float = 0.0) -> float:
+    """
+    Vector strength of spike times to a reference rhythm:
+
+    1. Convert spike times to phases of the reference rhythm
+    2. Make a unit vector for each phase
+    3. Take the mean of those unit vectors
+    4. The length of the mean vector is the vector strength
+    """
+    spike_times = np.asarray(spike_times, dtype=float)
+    if spike_times.size == 0 or freq <= 0:
+        return float("nan")
+    phase = 2.0 * np.pi * freq * (spike_times - t0)
+    return float(np.abs(np.mean(np.exp(1j * phase))))
+
+
+def mean_vector_strength(spike_times, spike_indices, n_neurons, freq: float, t0: float = 0.0, min_spikes: int = 5) -> float:
+    """
+    Vector strength averaged over neurons instead of over all spikes.
+
+    1. Remove spikes from neuron indices outside [0, n_neurons]
+    2. Give each spike a unit vector at its phase
+    3. Sum the vectors separately for each neuron (real and imaginary parts)
+    4. For each neuron with at least min_spikes spikes, VS = |sum| / count
+    5. Return the mean across those neurons
+    """
+    spike_times = np.asarray(spike_times, dtype=float)
+    spike_indices = np.asarray(spike_indices, dtype=np.int64)
+    if spike_times.size == 0 or spike_times.size != spike_indices.size or freq <= 0:
+        return float("nan")
+    valid = (spike_indices >= 0) & (spike_indices < n_neurons)
+    spike_times = spike_times[valid]
+    spike_indices = spike_indices[valid]
+    if spike_indices.size == 0:
+        return float("nan")
+    z = np.exp(1j * 2.0 * np.pi * freq * (spike_times - t0))
+    counts = np.bincount(spike_indices, minlength=int(n_neurons)).astype(float)
+    sums = np.bincount(spike_indices, weights=z.real, minlength=int(n_neurons)) \
+        + 1j * np.bincount(spike_indices, weights=z.imag, minlength=int(n_neurons))
+    active = counts >= min_spikes
+    if active.sum() == 0:
+        return float("nan")
+    per = np.abs(sums[active]) / counts[active]
+    return float(np.mean(per))
 
 def spike_pairwise_corr(spike_times, spike_indices, n_neurons, duration, bin_size=0.005) -> float:
     """
@@ -121,7 +169,6 @@ def spike_pairwise_corr(spike_times, spike_indices, n_neurons, duration, bin_siz
     iu = np.triu_indices(corr.shape[0], k=1)
     return float(np.nanmean(corr[iu]))
 
-
 def binned_spike_trains(
     spike_times,
     spike_indices,
@@ -129,7 +176,12 @@ def binned_spike_trains(
     duration,
     bin_size=0.001,
 ) -> np.ndarray:
-    """Return a mean-centered (n_neurons, n_bins) binned spike-count matrix.
+    """
+    1. Each neurons spikes are binned into "duration" seconds
+    2. Count spikes of each neuron in each bin
+    3. Mean center each neuron's binned spike count vector
+    4. Return the mean-centered binned spike count array
+    Return a mean-centered (n_neurons, n_bins) binned spike count array
 
     Each neuron's row has its mean bin count removed so downstream
     cross-correlations reflect co-fluctuation about the mean rate rather than
@@ -157,17 +209,13 @@ def average_cross_correlogram(
     max_lag=0.05,
     exclude_matching_indices=False,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Lag-resolved mean within- or between-population spike correlogram.
-
-    ``trains_a`` and ``trains_b`` are mean-centered ``(n_neurons, n_bins)``
-    binned spike-count matrices (see ``binned_spike_trains``). With only
-    ``trains_a`` the within-population correlogram is returned with self pairs
-    removed; supplying ``trains_b`` yields the between-population correlogram.
-    Set ``exclude_matching_indices`` to exclude equal row indices in a
-    between-population calculation. The matrices must then have the same
-    number of rows.
-    Returns ``(lags, correlation)`` with ``lags`` spanning
-    ``[-max_lag, max_lag]`` in seconds.
+    """
+    Lag resolved mean within/between population cross correlogram
+    
+    1. Compute the cross correlogram of each pair of neurons in the same population
+    2. Average the cross correlograms over all pairs of neurons
+    3. Return the lags and the average cross correlogram
+    4. If trains_b is provided, compute the cross correlogram between the two populations
     """
     max_lag_bins = int(round(max_lag / bin_size))
     lags = np.arange(-max_lag_bins, max_lag_bins + 1) * bin_size
@@ -236,13 +284,15 @@ def spike_cross_correlogram(
     other_spike_indices=None,
     other_n_neurons=None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Lag-resolved cross-correlogram of binned spike trains.
+    """
+    Lag resolved cross correlogram of binned spike trains
 
-    Bins raw spike times at ``bin_size`` (see ``binned_spike_trains``) and
-    returns ``average_cross_correlogram`` over lags up to ``max_lag``. With a
-    single population the within-population correlogram is returned with self
-    pairs removed; pass ``other_spike_times``/``other_spike_indices``/
-    ``other_n_neurons`` to correlate between two populations.
+    1. Each neurons spikes are binned into "duration" seconds
+    2. Count spikes of each neuron in each bin
+    3. Compute the cross correlogram of each pair of neurons in the same population
+    4. Average the cross correlograms over all pairs of neurons
+    5. If other_spike_times is provided, compute the cross correlogram between the two populations
+    6. Return the lags and the average cross correlogram
     """
     trains_a = binned_spike_trains(
         spike_times, spike_indices, n_neurons, duration, bin_size
@@ -270,22 +320,18 @@ def shift_predicted_correlogram(
     max_lag=0.05,
     other_trials=None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Trial-shuffle shift-predictor-corrected mean correlogram.
+    """
+    Shift predicted cross correlogram of binned spike trains
 
-    ``trials`` is a sequence of mean-centered ``(n_neurons, n_bins)`` binned
-    spike-count matrices, one per recording (trial/seed) of the same stimulus.
-    ``other_trials`` optionally supplies a second population's trials of the
-    same length, turning this into a between-population correlogram.
-
-    Returns ``(lags, raw, shift, corrected)`` with ``corrected = raw - shift``.
-    ``raw`` averages within-trial correlations (self pairs excluded for a
-    within-population comparison). ``shift`` averages between-trial
-    correlations over all ordered pairs of distinct trials. For a
-    within-population comparison, matching neuron indices are excluded from
-    these cross-trial pairs too, so raw and shift use the same neuron-pair
-    population. For a between-population comparison, all cross-population
-    pairs are included. The shift predictor preserves correlations shared
-    across trials while disrupting trial-specific spike timing.
+    1. Compute the cross correlogram of each pair of neurons in the one trial
+    2. Average the cross correlograms over all pairs of neurons
+    3. Compute the cross correlogram of each pair of neurons in different trials
+    4. Average the cross correlograms over all pairs of neurons
+    5. Returns:
+        - the lags
+        - the average within-trial cross correlogram
+        - the average between-trial cross correlogram
+        - the difference between the two
     """
     trials = [np.asarray(trial, dtype=float) for trial in trials]
     n_trials = len(trials)
@@ -335,7 +381,7 @@ def shift_predicted_correlogram(
 
 
 def correlogram_lag0(lags, correlation) -> float:
-    """Return the correlation value at the bin nearest zero lag."""
+    """Return the correlation value at the bin nearest zero lag"""
     lags = np.asarray(lags, dtype=float)
     correlation = np.asarray(correlation, dtype=float)
     if correlation.size == 0:
@@ -344,11 +390,7 @@ def correlogram_lag0(lags, correlation) -> float:
 
 
 def correlogram_peak(lags, correlation) -> tuple[float, float]:
-    """Return ``(peak_value, signed_lag_s)`` of the largest-magnitude bin.
-
-    Searches every lag including zero. ``peak_value`` keeps the sign of the
-    correlation at the peak; ``signed_lag_s`` is that bin's lag in seconds.
-    """
+    """Return return the peak correlation value and it's lag (in seconds)"""
     lags = np.asarray(lags, dtype=float)
     correlation = np.asarray(correlation, dtype=float)
     if correlation.size == 0:
@@ -358,11 +400,15 @@ def correlogram_peak(lags, correlation) -> tuple[float, float]:
 
 
 def correlogram_fwhm(lags, correlation) -> float:
-    """Full width at half magnitude of the correlogram peak, in seconds.
+    """
+    Full width at half magnitude of the correlogram peak (in seconds)
 
-    The peak is the largest-magnitude bin (lag 0 included). Returns NaN when
-    the correlogram is flat, its peak is non-finite, or the half-magnitude
-    region is truncated by the lag window edge.
+    1. Find the peak correlation value and its index
+    2. Find the left and right indices where the correlation falls below half the peak magnitude
+    3. Return the difference in lags between those two indices
+    4. If the peak is at the edge of the lags, return NaN
+    5. If the lags are not evenly spaced, return NaN
+    6. If the correlation is empty,zero, or non finite, return NaN
     """
     lags = np.asarray(lags, dtype=float)
     correlation = np.asarray(correlation, dtype=float)
@@ -389,7 +435,7 @@ def correlogram_fwhm(lags, correlation) -> float:
 
 
 def correlogram_baseline(lags, correlation, cutoff_s: float = 0.02) -> float:
-    """Mean correlation at absolute lags greater than ``cutoff_s`` seconds."""
+    """Mean correlation at absolute lags greater than "cutoff_s" seconds"""
     lags = np.asarray(lags, dtype=float)
     correlation = np.asarray(correlation, dtype=float)
     mask = np.abs(lags) > cutoff_s
@@ -398,48 +444,3 @@ def correlogram_baseline(lags, correlation, cutoff_s: float = 0.02) -> float:
     return float(np.mean(correlation[mask]))
 
 
-def vector_strength(spike_times, freq: float, t0: float = 0.0) -> float:
-    """
-    Vector strength of spike times to a reference rhythm:
-
-    1. Convert spike times to phases of the reference rhythm
-    2. Make a unit vector for each phase
-    3. Take the mean of those unit vectors
-    4. The length of the mean vector is the vector strength
-
-    """
-    spike_times = np.asarray(spike_times, dtype=float)
-    if spike_times.size == 0 or freq <= 0:
-        return float("nan")
-    phase = 2.0 * np.pi * freq * (spike_times - t0)
-    return float(np.abs(np.mean(np.exp(1j * phase))))
-
-
-def mean_vector_strength(spike_times, spike_indices, n_neurons, freq: float, t0: float = 0.0, min_spikes: int = 5) -> float:
-    """
-    Vector strength averaged over neurons instead of over all spikes.
-
-    1. Remove spikes from neuron indices outside [0, n_neurons]
-    2. Give each spike a unit vector at its phase
-    3. Sum the vectors separately for each neuron (real and imaginary parts)
-    4. For each neuron with at least min_spikes spikes, VS = |sum| / count
-    5. Return the mean across those neurons
-    """
-    spike_times = np.asarray(spike_times, dtype=float)
-    spike_indices = np.asarray(spike_indices, dtype=np.int64)
-    if spike_times.size == 0 or spike_times.size != spike_indices.size or freq <= 0:
-        return float("nan")
-    valid = (spike_indices >= 0) & (spike_indices < n_neurons)
-    spike_times = spike_times[valid]
-    spike_indices = spike_indices[valid]
-    if spike_indices.size == 0:
-        return float("nan")
-    z = np.exp(1j * 2.0 * np.pi * freq * (spike_times - t0))
-    counts = np.bincount(spike_indices, minlength=int(n_neurons)).astype(float)
-    sums = np.bincount(spike_indices, weights=z.real, minlength=int(n_neurons)) \
-        + 1j * np.bincount(spike_indices, weights=z.imag, minlength=int(n_neurons))
-    active = counts >= min_spikes
-    if active.sum() == 0:
-        return float("nan")
-    per = np.abs(sums[active]) / counts[active]
-    return float(np.mean(per))
