@@ -81,6 +81,7 @@ PATTERNS_16 = {
     2: [1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0],  # 2 offbeats
     3: [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0],  # 3 offbeats
     4: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1],  # 4 offbeats
+    5: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],  # silence
 }
 
 PATTERN_NAMES_16 = {
@@ -89,9 +90,8 @@ PATTERN_NAMES_16 = {
     2: "offbeat-2",
     3: "offbeat-3",
     4: "offbeat-4",
+    5: "silence",
 }
-
-
 
 # The set of patterns used in the syncopation demo
 SYNCOPATION_GRADIENT = (4, 5)
@@ -254,17 +254,14 @@ def make_rhythm_16(
         name=PATTERN_NAMES_16[pattern_id],
     )
 
-
-
-
-
 def make_metrical_accent(
     step_duration=0.125,
     rate_on=METRICAL_ACCENT_DEFAULT_RATE_ON,
     reference_onsets=METRICAL_ACCENT_REFERENCE_ONSETS,
     name="metrical-accent",
 ) -> Rhythm:
-    """Metrically weighted accent stimulus.
+    """
+    Metrically weighted accent stimulus.
 
     Every step carries an onset, but the thalamic drive scales with the
     metrical weight of that step, preserving the 5:4:3:2:1 hierarchy. The
