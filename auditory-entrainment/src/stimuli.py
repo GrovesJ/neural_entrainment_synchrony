@@ -82,6 +82,7 @@ PATTERNS_16 = {
     3: [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0],  # 3 offbeats
     4: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1],  # 4 offbeats
     5: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],  # silence
+    6: [1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0], # middle of the road
 }
 
 PATTERN_NAMES_16 = {
@@ -91,6 +92,7 @@ PATTERN_NAMES_16 = {
     3: "offbeat-3",
     4: "offbeat-4",
     5: "silence",
+    6: "middle-of-the-road",
 }
 
 # The set of patterns used in the syncopation demo
