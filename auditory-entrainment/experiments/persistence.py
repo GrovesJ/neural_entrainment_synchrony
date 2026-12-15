@@ -50,7 +50,7 @@ for _path in (_ROOT, _SRC):
 
 from src import model, stimuli
 from experiments.measures import synchrony
-from experiments.spectral import plot_spectral_raster, save_spectral_data
+from experiments.spectral import plot_spectrogram, save_spectral_data
 from experiments.sweep import (
     MEDIUM_ENTRAINMENT_PARAMS,
     _thal_count,
@@ -591,7 +591,7 @@ def run_persistence(
             FIGURES_DIR / f"{label}_sections.png",
         )
         if spectral:
-            spectral_data = plot_spectral_raster(
+            spectral_data = plot_spectrogram(
                 result,
                 schedule,
                 metadata,
@@ -1070,7 +1070,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--spectral",
         action="store_true",
-        help="Retain 1 ms population bins and plot spectral activity beside spikes.",
+        help="Retain population bins and plot the full-duration spectrogram.",
     )
     parser.add_argument("--seed", type=int, default=42,
                         help="First seed; with --seeds > 1 this is the base "

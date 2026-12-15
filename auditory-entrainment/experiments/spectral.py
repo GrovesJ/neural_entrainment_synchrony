@@ -1,4 +1,4 @@
-"""Standalone spectral and spike-raster visualization for simulation runs."""
+"""Standalone spectrogram visualization for simulation runs."""
 
 from __future__ import annotations
 
@@ -18,9 +18,9 @@ def bin_population_spikes(
     n_exc: int,
     n_inh: int,
     duration_s: float,
-    bin_size_s: float = 0.001,
+    bin_size_s: float = 0.0004,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Bin E and I spikes at 1 ms resolution, returning time and population rates."""
+    """Bin E and I spikes, returning time and population rates."""
     n_bins = max(1, int(np.ceil(duration_s / bin_size_s)))
     bin_edges = np.arange(n_bins + 1, dtype=float) * bin_size_s
     bin_centers = (bin_edges[:-1] + bin_edges[1:]) * 0.5
@@ -51,7 +51,7 @@ def short_time_spectrum(
     *,
     window_s: float = 1.0,
     step_s: float = 0.1,
-    max_hz: float = 1500.0,
+    max_hz: float = 1000.0,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Compute a Hann-windowed short-time FFT without discarding the bins first."""
     if times.size < 2:
@@ -71,7 +71,9 @@ def short_time_spectrum(
         starts = np.array([0])
 
     frequencies = np.fft.rfftfreq(window_bins, d=bin_size_s)
-    keep = frequencies <= max_hz
+    keep = (frequencies <= max_hz) | np.isclose(
+        frequencies, max_hz, rtol=1e-12, atol=0.0
+    )
     frequencies = frequencies[keep]
     spectrum = np.empty((frequencies.size, starts.size), dtype=float)
 
@@ -88,16 +90,16 @@ def short_time_spectrum(
     return center_times, frequencies, spectrum
 
 
-def plot_spectral_raster(
+def plot_spectrogram(
     result: Any,
     schedule: Any,
     metadata: Sequence[dict],
     label: str,
     path: Path,
     *,
-    bin_size_s: float = 0.001,
+    bin_size_s: float = 0.0004,
 ) -> dict[str, np.ndarray]:
-    """Plot a frequency-time map beside an E/I spike raster and save retained bins."""
+    """Plot the full-duration excitatory spectrogram and save retained bins."""
     duration_s = float(result.params.duration / 1000.0)
     bin_times, exc_hz, inh_hz = bin_population_spikes(
         result.spike_times,
@@ -109,12 +111,10 @@ def plot_spectral_raster(
     )
 
     center_times, frequencies, exc_spectrum = short_time_spectrum(
-        bin_times, exc_hz, window_s=1.0, step_s=0.1, max_hz=1500.0
+        bin_times, exc_hz, window_s=1.0, step_s=0.1, max_hz=1000.0
     )
 
-    fig, (spectrum_axis, raster_axis) = plt.subplots(
-        1, 2, figsize=(16, 6), gridspec_kw={"width_ratios": (1.15, 1.0)}
-    )
+    fig, spectrum_axis = plt.subplots(figsize=(12, 6))
 
     image = spectrum_axis.pcolormesh(
         center_times,
@@ -128,48 +128,17 @@ def plot_spectral_raster(
     spectrum_axis.set_xlabel("time (s)")
     spectrum_axis.set_ylabel("frequency (Hz)")
 
-    exc_mask = result.spike_indices < result.n_exc
-    inh_mask = result.spike_indices >= result.n_exc
-
-    exc_times = result.spike_times[exc_mask]
-    exc_indices = result.spike_indices[exc_mask]
-    inh_times = result.spike_times[inh_mask]
-    inh_indices = result.spike_indices[inh_mask] - result.n_exc
-
-    exc_keep = np.unique(np.linspace(0, result.n_exc - 1, 180, dtype=int))
-    inh_keep = np.unique(np.linspace(0, result.n_inh - 1, 180, dtype=int))
-    exc_raster = np.isin(exc_indices, exc_keep)
-    inh_raster = np.isin(inh_indices, inh_keep)
-
-    raster_axis.scatter(
-        exc_times[exc_raster], exc_indices[exc_raster],
-        s=0.08, c="tab:blue", marker="|", linewidths=0.3,
-        label="excitatory",
-    )
-    raster_axis.scatter(
-        inh_times[inh_raster], inh_indices[inh_raster] + result.n_exc,
-        s=0.08, c="tab:red", marker="|", linewidths=0.3,
-        label="inhibitory",
-    )
-    raster_axis.set_title("Spike raster")
-    raster_axis.set_xlabel("time (s)")
-    raster_axis.set_ylabel("recorded neuron")
-    raster_axis.set_ylim(-10, result.n_exc + result.n_inh + 10)
-
     section_colors = plt.get_cmap("tab20").colors
     for index, row in enumerate(metadata):
         start = float(row["start_s"])
         stop = float(row["stop_s"])
         rhythm = schedule.sections[index][2]
         color = section_colors[index % len(section_colors)] if rhythm is not None else "0.75"
-        for axis in (spectrum_axis, raster_axis):
-            axis.axvspan(start, stop, color=color, alpha=0.10)
+        spectrum_axis.axvspan(start, stop, color=color, alpha=0.10)
 
     spectrum_axis.set_xlim(0.0, duration_s)
-    raster_axis.set_xlim(0.0, duration_s)
     spectrum_axis.grid(axis="y", alpha=0.2)
-    raster_axis.legend(loc="upper right", markerscale=20)
-    fig.suptitle(f"{label}: spectral activity and spikes")
+    fig.suptitle(f"{label}: full-duration spectrogram")
     fig.tight_layout()
 
     path.parent.mkdir(parents=True, exist_ok=True)
