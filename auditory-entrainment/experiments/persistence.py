@@ -50,6 +50,7 @@ for _path in (_ROOT, _SRC):
 
 from src import model, stimuli
 from experiments.measures import synchrony
+from experiments.spectral import plot_spectral_raster, save_spectral_data
 from experiments.sweep import (
     MEDIUM_ENTRAINMENT_PARAMS,
     _thal_count,
@@ -467,6 +468,7 @@ def run_persistence(
     save: bool = True,
     label: str = "persistence",
     score_gaps: bool = True,
+    spectral: bool = False,
 ) -> tuple[model.Result, list[dict]]:
     """Run one continuous experiment and return per-section metrics.
 
@@ -588,6 +590,18 @@ def run_persistence(
             label,
             FIGURES_DIR / f"{label}_sections.png",
         )
+        if spectral:
+            spectral_data = plot_spectral_raster(
+                result,
+                schedule,
+                metadata,
+                label,
+                FIGURES_DIR / f"{label}_spectral.png",
+            )
+            save_spectral_data(
+                spectral_data,
+                RESULTS_DIR / f"{label}_spectral.npz",
+            )
     return result, rows
 
 
@@ -1053,6 +1067,11 @@ def _parse_args() -> argparse.Namespace:
                         help="Onset rate for foreground rhythms "
                              "(default: 40 Hz).")
     parser.add_argument("--noise", type=float, default=DEFAULT_BG_NOISE)
+    parser.add_argument(
+        "--spectral",
+        action="store_true",
+        help="Retain 1 ms population bins and plot spectral activity beside spikes.",
+    )
     parser.add_argument("--seed", type=int, default=42,
                         help="First seed; with --seeds > 1 this is the base "
                              "(default: 42).")
@@ -1092,6 +1111,7 @@ def main() -> None:
         bg_noise=args.noise,
         save=True,
         label=args.label,
+        spectral=args.spectral,
     )
 
 

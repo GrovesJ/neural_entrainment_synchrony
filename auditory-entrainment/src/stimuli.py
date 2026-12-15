@@ -82,7 +82,13 @@ PATTERNS_16 = {
     3: [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0],  # 3 offbeats
     4: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1],  # 4 offbeats
     5: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],  # silence
-    6: [1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0], # middle of the road
+    6: [1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0],  # middle of the road
+    7: [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1],  # LHL 3 Outlier
+    8: [1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0],  # LHL 4 Outlier
+    9: [1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0],  # LHL 6 Outlier
+    10:[1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0],  # LHL 3 Normal
+    11:[1, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 0],  # LHL 4 Normal
+    12:[1, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0]   # LHL 6 Normal
 }
 
 PATTERN_NAMES_16 = {
@@ -93,6 +99,12 @@ PATTERN_NAMES_16 = {
     4: "offbeat-4",
     5: "silence",
     6: "middle-of-the-road",
+    7: "LHL-3-outlier",
+    8: "LHL-4-outlier",
+    9: "LHL-9-outlier",
+    10: "LHL-3-normal",
+    11: "LHL-4-normal",
+    12: "LHL-9-normal"
 }
 
 # The set of patterns used in the syncopation demo
