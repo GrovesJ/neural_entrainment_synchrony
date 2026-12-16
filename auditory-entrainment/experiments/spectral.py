@@ -51,7 +51,7 @@ def short_time_spectrum(
     *,
     window_s: float = 1.0,
     step_s: float = 0.1,
-    max_hz: float = 1000.0,
+    max_hz: float = 500.0,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Compute a Hann-windowed short-time FFT without discarding the bins first."""
     if times.size < 2:
@@ -111,10 +111,11 @@ def plot_spectrogram(
     )
 
     center_times, frequencies, exc_spectrum = short_time_spectrum(
-        bin_times, exc_hz, window_s=1.0, step_s=0.1, max_hz=1000.0
+        bin_times, exc_hz, window_s=1.0, step_s=0.1, max_hz=500.0
     )
+    color_min, color_max = np.percentile(exc_spectrum, [1.0, 99.0])
 
-    fig, spectrum_axis = plt.subplots(figsize=(12, 6))
+    fig, spectrum_axis = plt.subplots(figsize=(12, 10))
 
     image = spectrum_axis.pcolormesh(
         center_times,
@@ -122,8 +123,10 @@ def plot_spectrogram(
         exc_spectrum,
         shading="auto",
         cmap="magma",
+        vmin=color_min,
+        vmax=color_max,
     )
-    fig.colorbar(image, ax=spectrum_axis, label="amplitude (dB)")
+    fig.colorbar(image, ax=spectrum_axis, label="amplitude (dB)", extend="both")
     spectrum_axis.set_title("Excitatory population spectral content")
     spectrum_axis.set_xlabel("time (s)")
     spectrum_axis.set_ylabel("frequency (Hz)")
@@ -142,7 +145,7 @@ def plot_spectrogram(
     fig.tight_layout()
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path, dpi=150, bbox_inches="tight")
+    fig.savefig(path, dpi=300, bbox_inches="tight")
     plt.close(fig)
 
     return {
@@ -159,6 +162,6 @@ def save_spectral_data(
     data: dict[str, np.ndarray],
     path: Path,
 ) -> None:
-    """Save retained 1 ms bins and short-time spectra for later use."""
+    """Save retained population bins and short-time spectra for later use."""
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(path, **data)
